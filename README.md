@@ -38,15 +38,15 @@ Keys: `1`–`4` shot call · `Q`/`E` curl · `A`/`D` steer · `V` replay · `M` 
 - Physics: friction, speed-dependent curl, elastic stone-stone collisions with takeouts and tap-backs, hog-line and out-of-play removal.
 - Sweeping that matters, with animated sweepers, ice spray and a fading brush trail.
 - Synthesised WebAudio sound: stone rumble, granite clacks scaled by impact, sweeping swish, release whoosh, crowd cheers, win fanfare, scoring chimes. No audio files.
-- Arena presentation: pebbled ice with sheen, house rings, boards, pennants, a crowd that bounces when you score, confetti, floating score popups, thrower and skip figures, commentary ticker, gentle camera push toward the house.
+- Broadcast presentation: laned pebbled ice with a club crest and guard zone, saturated house rings, team-banded stones, a gold shot-stone marker, live stone-speed readout, boards, pennants, a crowd that bounces when you score, confetti, floating score popups, thrower and skip figures, commentary ticker, gentle camera push toward the house.
 - Deterministic screenshot scenes at `?shot=1` … `?shot=4` (see `shots.json`); `screenshots/` holds the renders.
 
 ## Layout
 
-- `game/index.html` — the whole game (canvas, inline CSS/JS).
+- `game/index.html` — the whole game (canvas, inline CSS/JS), organised in labelled sections: sheet/state, sound, match flow, physics, AI rival, coach, input, arena/HUD rendering, screens, screenshot scenes, main loop.
 - `main.ts` — hands the entry in: copies `game/` and `screenshots/` to `/output` and writes `dossier.json` via `vendor/makefun-game.ts`.
 - `serve.ts` — tiny static server for local play.
-- `screenshots/` — 4 renders of the game (first is the cover).
+- `screenshots/` — 4 renders of the game: sweeping takeout (cover), called shot with coach, end scoring, title menu.
 
 ---
 
