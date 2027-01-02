@@ -5,7 +5,7 @@
 // with the vendored make.fun library. The game: top-down curling vs an AI rival over 8 ends —
 // aim, curl, charge-and-release delivery, sweeping with a glossy brush trail, stone collisions,
 // real scoring and hammer rules, synthesised sound. Screenshots in screenshots/ (1-sweep.jpg is
-// the cover).
+// the cover, then aim/coach, end scoring, title menu).
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
