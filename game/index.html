@@ -17,8 +17,10 @@
 'use strict';
 /* ============================================================
    HAHA CURLING CLUB — an original top-down curling game.
-   You (red, HAHA) vs a blue AI rival. 8 ends, 8 stones each,
-   real scoring and hammer rules. One static file, no network.
+   You (red, HAHA) vs a blue AI rival. 4 or 8 ends, 8 stones
+   each, real scoring and hammer rules. One static file, no network.
+   Sections: state, sound, match flow, physics, AI rival, coach,
+   input, arena/HUD rendering, screens, screenshot scenes, main loop.
    Controls: mouse aims · Q/E set curl · 1-4 call the shot
    (draw/guard/takeout/freeze) · hold mouse/Space to charge,
    release to deliver · hold to sweep, A/D steer the curl ·
@@ -712,8 +714,17 @@ function drawIce() {
   ctx.save();
   rr(ICE.x, ICE.y, ICE.w, ICE.h, 14); ctx.clip();
   const g = ctx.createLinearGradient(ICE.x, ICE.y, ICE.x + ICE.w, ICE.y + ICE.h);
-  g.addColorStop(0, '#dceefb'); g.addColorStop(0.45, '#cfe6f7'); g.addColorStop(1, '#e6f3fd');
+  g.addColorStop(0, '#a9cfee'); g.addColorStop(0.45, '#c4e0f6'); g.addColorStop(1, '#dceefb');
   ctx.fillStyle = g; ctx.fillRect(ICE.x, ICE.y, ICE.w, ICE.h);
+  // mown lanes down the sheet, so the run to the house reads at a glance
+  for (let i = 0; i < 8; i++) {
+    if (i % 2) continue;
+    ctx.fillStyle = 'rgba(70,125,190,.10)';
+    ctx.fillRect(ICE.x, ICE.y + i * ICE.h / 8, ICE.w, ICE.h / 8);
+  }
+  // guard zone between the hog line and the house, lightly tinted
+  ctx.fillStyle = 'rgba(255,210,62,.13)';
+  ctx.fillRect(HOG_X, ICE.y, HOUSE_X - RINGS[0] - HOG_X, ICE.h);
   // sheen streaks
   for (let i = 0; i < 7; i++) {
     const y = ICE.y + 40 + i * 68;
@@ -725,12 +736,14 @@ function drawIce() {
   for (const p of pebbles) { ctx.globalAlpha = p.a; ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.29); ctx.fill(); }
   ctx.globalAlpha = 1;
-  // brush trail: glossy swept path
+  // brush trail: a glossy swept ribbon with a blue edge, visible on pale ice
   for (const t of S.trail) {
-    ctx.globalAlpha = t.a * 0.5; ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.ellipse(t.x, t.y, 26, 15, 0, 0, 6.29); ctx.fill();
-    ctx.globalAlpha = t.a * 0.35; ctx.fillStyle = '#bfe0ff';
-    ctx.beginPath(); ctx.ellipse(t.x, t.y, 17, 9, 0, 0, 6.29); ctx.fill();
+    ctx.globalAlpha = t.a * 0.28; ctx.fillStyle = '#5b93d6';
+    ctx.beginPath(); ctx.ellipse(t.x, t.y, 30, 18, 0, 0, 6.29); ctx.fill();
+    ctx.globalAlpha = t.a * 0.6; ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.ellipse(t.x, t.y, 24, 13, 0, 0, 6.29); ctx.fill();
+    ctx.globalAlpha = t.a * 0.5; ctx.fillStyle = '#bfe0ff';
+    ctx.beginPath(); ctx.ellipse(t.x, t.y, 15, 8, 0, 0, 6.29); ctx.fill();
   }
   ctx.globalAlpha = 1;
   // lines
@@ -747,20 +760,30 @@ function drawIce() {
   ctx.fillStyle = '#33475f';
   rr(HACK_X - 26, CY - 20, 10, 14, 3); ctx.fill();
   rr(HACK_X - 26, CY + 6, 10, 14, 3); ctx.fill();
-  // house rings
-  ring(RINGS[0], '#2f6fe4'); ring(RINGS[1], '#f4f9ff');
-  ring(RINGS[2], '#e23b3b'); ring(RINGS[3], '#f4f9ff');
-  ctx.strokeStyle = 'rgba(40,70,120,.35)'; ctx.lineWidth = 2;
+  // house rings: saturated broadcast colours with white keylines
+  ring(RINGS[0] + 5, '#ffffff');
+  ring(RINGS[0], '#1f5fd6'); ring(RINGS[1], '#ffffff');
+  ring(RINGS[2], '#d92b2b'); ring(RINGS[3], '#ffffff');
+  ctx.strokeStyle = 'rgba(25,55,105,.45)'; ctx.lineWidth = 2;
   for (const r of RINGS) { ctx.beginPath(); ctx.arc(HOUSE_X, CY, r, 0, 6.29); ctx.stroke(); }
   ctx.fillStyle = '#173f86';
-  ctx.beginPath(); ctx.arc(HOUSE_X, CY, 4, 0, 6.29); ctx.fill();
-  // faint club watermark mid-sheet
-  ctx.save(); ctx.translate(468, CY); ctx.rotate(-Math.PI / 2);
-  text('HAHA CURLING CLUB', 0, 0, 44, 'rgba(70,110,170,.13)', 'center', 900, 'Georgia, serif');
+  ctx.beginPath(); ctx.arc(HOUSE_X, CY, 4.5, 0, 6.29); ctx.fill();
+  // line labels, the sport's own vocabulary painted on the ice
+  text('HOG LINE', HOG_X - 8, ICE.y + 22, 13, 'rgba(160,35,35,.75)', 'right', 900);
+  text('GUARD ZONE', (HOG_X + HOUSE_X - RINGS[0]) / 2, ICE.y + ICE.h - 20, 12,
+       'rgba(120,90,10,.65)', 'center', 900);
+  text('TEE LINE', HOUSE_X + 8, ICE.y + 22, 13, 'rgba(40,75,130,.7)', 'left', 900);
+  // club crest mid-sheet: rings, a stone, and the name around it
+  ctx.save(); ctx.translate(520, CY);
+  for (const [r, c] of [[104, 'rgba(31,95,214,.20)'], [72, 'rgba(255,255,255,.35)'],
+                        [42, 'rgba(217,43,43,.20)'], [17, 'rgba(255,255,255,.4)']]) {
+    ctx.fillStyle = c; ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.29); ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(45,85,150,.4)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0, 0, 104, 0, 6.29); ctx.stroke();
+  text('HAHA', 0, -6, 40, 'rgba(30,65,125,.55)', 'center', 900, 'Georgia, serif');
+  text('CURLING CLUB', 0, 26, 17, 'rgba(30,65,125,.55)', 'center', 900);
   ctx.restore();
-  ctx.strokeStyle = 'rgba(70,110,170,.16)'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(468, CY, 92, 0, 6.29); ctx.stroke();
-  ctx.beginPath(); ctx.arc(468, CY, 60, 0, 6.29); ctx.stroke();
   // waiting stones racked by the hack
   for (let team = 0; team < 2; team++)
     for (let i = 0; i < Math.min(4, stonesLeft(team)); i++)
@@ -778,27 +801,31 @@ function line(x1, y1, x2, y2) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(
 function ring(r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(HOUSE_X, CY, r, 0, 6.29); ctx.fill(); }
 
 function drawStone(st) {
-  const t = TEAMS[st.team];
+  const t = TEAMS[st.team], R = STONE_R + 3;   // drawn a touch larger than physics
   ctx.save(); ctx.translate(st.x, st.y);
   // shadow
-  ctx.fillStyle = 'rgba(30,55,90,.35)';
-  ctx.beginPath(); ctx.ellipse(3, 6, STONE_R + 2, STONE_R - 3, 0, 0, 6.29); ctx.fill();
+  ctx.fillStyle = 'rgba(25,50,85,.45)';
+  ctx.beginPath(); ctx.ellipse(4, 7, R + 2, R - 4, 0, 0, 6.29); ctx.fill();
   // granite body
-  const g = ctx.createRadialGradient(-6, -7, 3, 0, 0, STONE_R + 2);
-  g.addColorStop(0, '#9fb2c4'); g.addColorStop(0.55, '#5d7186'); g.addColorStop(1, '#33465c');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, STONE_R, 0, 6.29); ctx.fill();
-  ctx.strokeStyle = 'rgba(15,30,50,.55)'; ctx.lineWidth = 1.6; ctx.stroke();
-  // running band highlight
-  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2.4;
-  ctx.beginPath(); ctx.arc(0, 0, STONE_R - 3.5, -2.4, -0.7); ctx.stroke();
+  const g = ctx.createRadialGradient(-7, -8, 3, 0, 0, R + 2);
+  g.addColorStop(0, '#c3d2e0'); g.addColorStop(0.55, '#72869c'); g.addColorStop(1, '#33465c');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R, 0, 6.29); ctx.fill();
+  ctx.strokeStyle = 'rgba(10,25,45,.7)'; ctx.lineWidth = 2; ctx.stroke();
+  // team-coloured running band, so ownership reads even when shrunk
+  ctx.strokeStyle = t.color; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(0, 0, R - 3, 0, 6.29); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 2.4;
+  ctx.beginPath(); ctx.arc(0, 0, R - 6.5, -2.4, -0.7); ctx.stroke();
   // handle
   ctx.rotate(st.angle);
-  ctx.fillStyle = t.dark; rr(-11, -4.5, 22, 9, 4.5); ctx.fill();
-  const hg = ctx.createLinearGradient(0, -6, 0, 6);
+  ctx.fillStyle = t.dark; rr(-13, -5.5, 26, 11, 5.5); ctx.fill();
+  const hg = ctx.createLinearGradient(0, -7, 0, 7);
   hg.addColorStop(0, t.light); hg.addColorStop(0.5, t.color); hg.addColorStop(1, t.dark);
-  ctx.fillStyle = hg; rr(-11, -6, 22, 8, 4); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,.55)'; rr(-8, -5, 12, 2.4, 1.2); ctx.fill();
-  ctx.fillStyle = t.dark; ctx.beginPath(); ctx.arc(0, 0, 3.4, 0, 6.29); ctx.fill();
+  ctx.fillStyle = hg; rr(-13, -7, 26, 10, 5); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.65)'; ctx.lineWidth = 1.4;
+  rr(-13, -7, 26, 10, 5); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.6)'; rr(-10, -6, 14, 2.6, 1.3); ctx.fill();
+  ctx.fillStyle = t.dark; ctx.beginPath(); ctx.arc(0, 0, 4, 0, 6.29); ctx.fill();
   ctx.restore();
   if (st.counting) {
     const pulse = 1 + Math.sin(S.time * 5) * 0.08;
@@ -811,7 +838,7 @@ function drawStone(st) {
 /* stylised sweeper figure beside the live stone */
 function drawSweeper(x, y, team, phase, flip) {
   const t = TEAMS[team];
-  ctx.save(); ctx.translate(x, y); ctx.scale(1, flip);
+  ctx.save(); ctx.translate(x, y); ctx.scale(1.3, 1.3 * flip);
   ctx.fillStyle = 'rgba(30,55,90,.30)';
   ctx.beginPath(); ctx.ellipse(2, 16, 15, 6, 0, 0, 6.29); ctx.fill();
   const bob = Math.sin(phase) * 2;
@@ -857,10 +884,13 @@ function drawHUD() {
   text(S.end + ' / ' + S.endsTotal, 640, 74, 38, '#ffffff', 'center', 900);
   for (let team = 0; team < 2; team++) {
     const t = TEAMS[team], cx = team === 0 ? 380 : 900;
-    ctx.fillStyle = t.color; rr(cx - 128, 30, 16, 16, 4); ctx.fill();
-    text(t.name + (team === 0 ? ' (YOU)' : ''), cx - 104, 39, 21, '#ffffff', 'left', 900);
-    if (S.hammer === team) text('🔨 HAMMER', cx + 62, 39, 16, '#ffd23e', 'left', 900);
-    text(String(S.score[team]), cx - 104, 78, 42, t.light, 'left', 900);
+    ctx.fillStyle = t.color; rr(cx - 128, 28, 18, 18, 5); ctx.fill();
+    text(t.name + (team === 0 ? ' (YOU)' : ''), cx - 102, 38, 23, '#ffffff', 'left', 900);
+    if (S.hammer === team) {
+      rr(cx + 58, 26, 104, 24, 12); ctx.fillStyle = '#ffd23e'; ctx.fill();
+      text('🔨 HAMMER', cx + 110, 39, 15, '#5a4300', 'center', 900);
+    }
+    text(String(S.score[team]), cx - 102, 79, 46, t.light, 'left', 900);
     // stones remaining pips
     for (let i = 0; i < 8; i++) {
       const x = cx - 38 + i * 21, y = 78;
@@ -909,8 +939,8 @@ function drawAim() {
   ctx.save();
   for (let i = 1; i < path.length; i++) {
     const p = path[i], a = clamp(1 - i / path.length, 0.15, 0.95);
-    ctx.globalAlpha = a; ctx.fillStyle = aiAiming ? '#7fb0ff' : '#ffffff';
-    ctx.beginPath(); ctx.arc(p.x, p.y, 4.2 - i / path.length * 1.6, 0, 6.29); ctx.fill();
+    ctx.globalAlpha = a; ctx.fillStyle = aiAiming ? '#7fb0ff' : '#1450b4';
+    ctx.beginPath(); ctx.arc(p.x, p.y, 5 - i / path.length * 1.8, 0, 6.29); ctx.fill();
   }
   ctx.globalAlpha = 1;
   // ghost stone at predicted stop
@@ -999,6 +1029,33 @@ function scoreTable(x, y, scale) {
     text(String(S.score[team]), x + cw * (n + 1.5), ry, 17 * scale, '#ffd23e', 'center', 900);
   }
 }
+/* Gold ring on the stone currently counting, so who is shot stone
+   is legible from across the room while the end is still live. */
+function drawShotStoneMarker() {
+  if (S.mode === 'menu' || S.mode === 'banner' || S.mode === 'over') return;
+  const shot = countingStones();
+  if (!shot.list.length) return;
+  const st = shot.list[0];
+  const pulse = 1 + Math.sin(S.time * 4) * 0.06;
+  ctx.strokeStyle = '#ffd23e'; ctx.lineWidth = 3.5;
+  ctx.setLineDash([8, 6]);
+  ctx.beginPath(); ctx.arc(st.x, st.y, (STONE_R + 11) * pulse, 0, 6.29); ctx.stroke();
+  ctx.setLineDash([]);
+  rr(st.x - 52, st.y - STONE_R - 42, 104, 22, 11);
+  ctx.fillStyle = 'rgba(13,22,40,.9)'; ctx.fill();
+  text('SHOT STONE', st.x, st.y - STONE_R - 30, 12, '#ffd23e', 'center', 900);
+}
+/* Broadcast speed readout for the travelling stone. */
+function drawStoneSpeed() {
+  if (!S.live || (S.mode !== 'slide' && S.mode !== 'shot')) return;
+  const kmh = Math.hypot(S.live.vx, S.live.vy) * 0.055;
+  if (kmh < 0.4) return;
+  const x = clamp(S.live.x, 150, 1130), y = ICE.y + 34;
+  rr(x - 78, y - 17, 156, 34, 17); ctx.fillStyle = 'rgba(13,22,40,.9)'; ctx.fill();
+  ctx.strokeStyle = TEAMS[S.live.team].color; ctx.lineWidth = 2; ctx.stroke();
+  text('STONE ' + kmh.toFixed(1) + ' km/h', x, y + 1, 15, '#ffffff', 'center', 900);
+}
+
 function drawMenu() {
   ctx.fillStyle = 'rgba(6,10,20,.55)'; ctx.fillRect(0, 0, W, H);
   const cx = W / 2;
@@ -1008,10 +1065,12 @@ function drawMenu() {
   text('CURLING CLUB', cx, 244, 64, '#ffffff', 'center', 900, 'Georgia, serif');
   ctx.restore();
   text('— draw · guard · takeout · sweep it home —', cx, 292, 21, '#bcd6f7', 'center', 600);
-  // mini house emblem
-  for (const [r, c] of [[44, '#2f6fe4'], [30, '#f4f9ff'], [16, '#e23b3b'], [6, '#f4f9ff']]) {
+  // mini house emblem flanked by the two teams' stones
+  for (const [r, c] of [[44, '#1f5fd6'], [30, '#ffffff'], [16, '#d92b2b'], [6, '#ffffff']]) {
     ctx.fillStyle = c; ctx.beginPath(); ctx.arc(cx, 356, r, 0, 6.29); ctx.fill();
   }
+  drawStone({ x: cx - 92, y: 356, team: 0, angle: 0.5, counting: 0 });
+  drawStone({ x: cx + 92, y: 356, team: 1, angle: 2.4, counting: 0 });
   text('AI RIVAL — it simulates the whole board before throwing', cx, 420, 15, '#9fc2f2', 'center', 800);
   DIFF.forEach((d, i) => {
     const x = cx - 240 + i * 168;
@@ -1023,8 +1082,8 @@ function drawMenu() {
   });
   drawButton(cx + 96, 492, 152, 40, '🎯 SKILLS', () => startPractice(), false);
   drawButton(cx - 150, 544, 300, 60, '▶  PLAY MATCH', () => newMatch(), true);
-  text('Call the shot (1-4) · charge to the gold tick · sweep & steer (A/D) · V replay · H help', cx, 632, 16, '#d7e7fb', 'center', 600);
-  text('Ice changes every end · hammer to the team that did not score · extra end if tied', cx, 656, 15, 'rgba(190,215,255,.7)', 'center', 600);
+  text('Call the shot (1-4) · charge to the gold tick · sweep & steer (A/D) · V replay · H help', cx, 620, 16, '#d7e7fb', 'center', 600);
+  text('Ice changes every end · hammer to the team that did not score · extra end if tied', cx, 642, 15, 'rgba(190,215,255,.7)', 'center', 600);
 }
 function drawBanner() {
   if (!S.banner) return;
@@ -1106,27 +1165,29 @@ function setupShot(n) {
     S.endScores = [[2, 0], [0, 2], [1, 0]];
     S.stones = [house(0, -14, 20, 0.4), house(1, 30, -34, 2.1), house(0, 52, 44, 1.2),
                 house(1, -58, -52, 2.8), house(1, 8, 74, 0.9), house(0, -96, 96, 1.7),
-                mkStone(1, HOG_X + 62, CY - 66, 2.4)];
-    const live = mkStone(0, 742, CY + 34, 0.8);
-    live.vx = 210; live.vy = -26; live.moving = true;
+                mkStone(1, HOG_X + 62, CY - 66, 2.4), mkStone(0, HOG_X + 44, CY + 88, 1.1),
+                mkStone(1, 640, CY - 118, 2.2), mkStone(0, 596, CY + 128, 0.7)];
+    const live = mkStone(0, 768, CY + 30, 0.8);
+    live.vx = 230; live.vy = -30; live.moving = true;
     S.stones.push(live); S.live = live; S.sweeping = 1;
-    for (let i = 0; i < 46; i++) {
-      const t = i / 46;
-      S.trail.push({ x: 430 + t * 312, y: CY + 78 - t * 44 + Math.sin(t * 5) * 4, a: 0.25 + t * 0.5 });
+    for (let i = 0; i < 52; i++) {
+      const t = i / 52;
+      S.trail.push({ x: 400 + t * 368, y: CY + 92 - t * 62 + Math.sin(t * 5) * 4, a: 0.3 + t * 0.55 });
     }
-    for (let i = 0; i < 26; i++) spawnParticles(760 + Math.random() * 60, CY + 10 + (Math.random() - 0.5) * 70, 1, '#dff2ff');
+    for (let i = 0; i < 30; i++) spawnParticles(786 + Math.random() * 60, CY + 6 + (Math.random() - 0.5) * 76, 1, '#dff2ff');
     S.stamina = 62; S.excitement = 0.8; S.ice = ICE_TYPES[1];
     S.stats[0] = { inHouse: 3, takeouts: 1, perfect: 2 };
-    popup(820, CY - 96, 'TAKEOUT!', '#ffffff');
+    popup(688, CY - 128, 'TAKEOUT!', '#ffffff');
     say('Sweep! Sweep! It’s curling to the button…');
   } else if (n === 2) {
     S.end = 2; S.score = [1, 1]; S.hammer = 1; S.turn = 0; S.thrown = [3, 3];
     S.endScores = [[1, 0]];
     S.stones = [house(1, -20, -16, 2.2), house(0, 36, 30, 0.5), house(1, 66, -58, 1.4),
                 mkStone(0, HOG_X + 48, CY + 78, 1.1), mkStone(1, HOG_X + 26, CY - 92, 2.9)];
-    S.mode = 'aim'; S.aimY = CY - 58; S.curl = 1; S.power = 0.55;
-    S.shotType = 'draw'; S.targetPower = 0.58; S.tutorial = true; S.ice = ICE_TYPES[0];
-    say('Your throw — draw around the guard, right-hand curl.');
+    S.mode = 'aim'; S.aimY = CY - 58; S.curl = 1; S.power = 0.8;
+    S.shotType = 'takeout'; S.targetPower = 0.82; S.tutorial = false; S.ice = ICE_TYPES[0];
+    S.stats[0] = { inHouse: 1, takeouts: 1, perfect: 1 };
+    say('Takeout called — charge to the gold tick, then sweep it home.');
   } else if (n === 3) {
     S.end = 6; S.score = [5, 4]; S.hammer = 0; S.turn = 1; S.thrown = [8, 8];
     S.endScores = [[2, 0], [0, 2], [1, 0], [0, 1], [0, 1], [2, 0]];
@@ -1137,25 +1198,21 @@ function setupShot(n) {
     S.banner = { title: 'HAHA scores 2!', sub: 'End 6 done · HAHA 5 — 4 RIVAL · hammer: HAHA', team: 0 };
     S.bannerT = 99; S.mode = 'banner';
     S.excitement = 1; confettiBurst(80);
-    popup(HOUSE_X, CY - 160, '+2 POINTS', '#ffd23e');
+    popup(HOUSE_X + 52, CY - 150, '+2 POINTS', '#ffd23e');
     say('HAHA scores 2! Two counting stones in the house.');
   } else {
-    S.end = 8; S.score = [6, 6]; S.hammer = 0; S.turn = 0; S.thrown = [7, 8];
-    S.endScores = [[2, 0], [0, 2], [1, 0], [0, 1], [1, 0], [0, 2], [2, 1]];
-    S.stones = [house(1, -16, -10, 2.0), house(0, 28, 34, 0.7), house(1, 54, -44, 1.6),
-                house(0, -52, 52, 2.9), house(1, -70, -70, 0.3), house(0, 84, 12, 1.1),
-                mkStone(1, HOG_X + 66, CY + 30, 2.4), mkStone(0, HOG_X + 40, CY - 96, 0.9)];
-    const live = mkStone(0, 786, CY - 22, 1.3);
-    live.vx = 190; live.vy = 18; live.moving = true;
-    S.stones.push(live); S.live = live; S.sweeping = 1;
-    for (let i = 0; i < 52; i++) {
-      const t = i / 52;
-      S.trail.push({ x: 420 + t * 366, y: CY - 88 + t * 66 + Math.sin(t * 4) * 4, a: 0.25 + t * 0.5 });
+    // title screen over a live sheet: modes, AI levels, match length
+    S.end = 1; S.score = [0, 0]; S.hammer = 0; S.turn = 0; S.thrown = [0, 0];
+    S.endScores = []; S.difficulty = 2; S.matchEnds = 8; S.mode = 'menu';
+    S.stones = [house(0, -16, 22, 0.4), house(1, 34, -30, 2.1), house(0, 58, 48, 1.2),
+                house(1, -64, -58, 2.8), mkStone(1, HOG_X + 60, CY - 60, 2.4),
+                mkStone(0, HOG_X + 40, CY + 84, 1.1)];
+    for (let i = 0; i < 40; i++) {
+      const t = i / 40;
+      S.trail.push({ x: 430 + t * 470, y: CY + 84 - t * 62 + Math.sin(t * 4) * 4, a: 0.25 + t * 0.5 });
     }
-    for (let i = 0; i < 26; i++) spawnParticles(800 + Math.random() * 60, CY - 20 + (Math.random() - 0.5) * 70, 1, '#dff2ff');
-    S.stamina = 38; S.excitement = 1; S.ice = ICE_TYPES[3];
-    popup(860, CY - 110, 'PERFECT WEIGHT!', '#ffd23e');
-    say('Last stone of the match — hammer in hand, for the win!');
+    S.excitement = 0.6; S.ice = ICE_TYPES[0];
+    say('Welcome to the HAHA Curling Club! Pick your rival and play.');
   }
 }
 
@@ -1226,6 +1283,7 @@ function frame(now) {
   drawIce();
   drawAim();
   for (const st of S.stones) drawStone(st);
+  drawShotStoneMarker();
   drawSweepers();
   for (const p of S.particles) {
     ctx.globalAlpha = clamp(p.life, 0, 1); ctx.fillStyle = p.color;
@@ -1234,14 +1292,15 @@ function frame(now) {
   ctx.globalAlpha = 1;
   ctx.restore();
   drawHUD();
+  drawStoneSpeed();
   for (const p of S.popups) {
     ctx.save(); ctx.globalAlpha = clamp(p.life, 0, 1);
     ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 8;
-    ctx.font = '900 30px "Segoe UI", system-ui, sans-serif';
+    ctx.font = '900 36px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(13,22,40,.85)';
     ctx.strokeText(p.txt, p.x, p.y);
-    text(p.txt, p.x, p.y, 30, p.color, 'center', 900);
+    text(p.txt, p.x, p.y, 36, p.color, 'center', 900);
     ctx.restore();
   }
   for (const c of S.confetti) {
